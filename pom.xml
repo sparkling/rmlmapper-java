@@ -38,7 +38,7 @@
         <junit.version>5.10.0</junit.version> <!-- testcontainers can't handle > 5.8 yet -->
         <maven.compiler.source>21</maven.compiler.source>
         <maven.compiler.target>21</maven.compiler.target>
-        <jena.version>5.2.0</jena.version>
+        <jena.version>6.4.0</jena.version>
         <jelly.version>3.2.0</jelly.version>
         <testcontainers.version>2.0.2</testcontainers.version>
     </properties>
@@ -160,6 +160,12 @@
 
         <dependency>
             <groupId>org.apache.commons</groupId>
+            <artifactId>commons-csv</artifactId>
+            <version>1.14.1</version>
+        </dependency>
+
+        <dependency>
+            <groupId>org.apache.commons</groupId>
             <artifactId>commons-lang3</artifactId>
             <version>3.18.0</version>
         </dependency>
@@ -237,6 +243,24 @@
             <artifactId>wiremock-jetty12</artifactId>
             <version>3.9.1</version>
             <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.jena</groupId>
+            <artifactId>jena-arq</artifactId>
+            <version>${jena.version}</version>
+        </dependency>
+        <!-- The spreadsheet reader uses java-rdfa, which still calls IRIFactory.
+             Jena 6 uses a different module and package (jena-iri3986). -->
+        <dependency>
+            <groupId>org.apache.jena</groupId>
+            <artifactId>jena-iri</artifactId>
+            <version>5.2.0</version>
+            <scope>runtime</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-core</artifactId>
+            <version>2.18.6</version>
         </dependency>
         <dependency>
             <groupId>org.apache.jena</groupId>
@@ -424,6 +448,10 @@
                             <mainClass>be.ugent.rml.cli.Main</mainClass>
                         </transformer>
                         <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
+                        <transformer implementation="org.apache.maven.plugins.shade.resource.IncludeResourceTransformer">
+                            <resource>META-INF/licenses/RMLMapper-MIT.txt</resource>
+                            <file>LICENSE</file>
+                        </transformer>
                         <transformer implementation="org.apache.maven.plugins.shade.resource.ApacheLicenseResourceTransformer"/>
                         <transformer implementation="org.apache.maven.plugins.shade.resource.ApacheNoticeResourceTransformer">
                             <addHeader>false</addHeader>

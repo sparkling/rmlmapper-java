@@ -48,7 +48,8 @@ public class Main {
         try {
             run(args, System.getProperty("user.dir"));
         } catch (Exception e) {
-            System.out.println(e);
+            if (Arrays.asList(args).contains("--rdf12")) System.err.println(e.getMessage());
+            else System.out.println(e);
             System.exit(1);
         }
     }
@@ -164,6 +165,10 @@ public class Main {
                 .desc("Only convert the mapping to the latest RML specification by the W3C Community Group")
                 .build();
 
+        Option rdf12 = Option.builder().longOpt("rdf12")
+                .desc("strict RDF 1.2 mapping with native triple terms (nquads or experimental jsonld13)")
+                .build();
+        options.addOption(rdf12);
         options.addOption(mappingdocOption);
         options.addOption(privateSecurityDataOption);
         options.addOption(outputfileOption);
@@ -189,6 +194,15 @@ public class Main {
             // parse the command line arguments
             CommandLine lineArgs = parser.parse(options, args);
 
+            // Require the full switch. Commons CLI also accepts unambiguous prefixes by default.
+            if (lineArgs.hasOption(rdf12)) {
+                if (!Arrays.asList(args).contains("--rdf12")) {
+                    throw new IllegalArgumentException("Native mapping requires explicit --rdf12");
+                }
+                Rdf12Command.run(lineArgs, basePath);
+                return;
+            }
+
             // Check if config file is given
             Properties configFile = null;
             if (lineArgs.hasOption("c")) {
@@ -207,6 +221,10 @@ public class Main {
                 setLoggerLevel(Level.DEBUG);
             } else {
                 setLoggerLevel(Level.ERROR);
+            }
+
+            if ("jsonld13".equalsIgnoreCase(getPriorityOptionValue(serializationFormatOption, lineArgs, configFile))) {
+                throw new IllegalArgumentException("jsonld13 requires --rdf12");
             }
 
             if (checkOptionPresence(convertMapping, lineArgs, configFile)) {
@@ -469,13 +487,14 @@ public class Main {
             }
 
         } catch (ParseException exp) {
+            if (Arrays.asList(args).contains("--rdf12")) throw exp;
             // oops, something went wrong
             logger.error("Parsing failed. Reason: {}", exp.getMessage());
             printHelp(options);
         } catch (IllegalArgumentException exp) {
             throw exp;
         } catch (Exception e) {
-            logger.error(e.getMessage(), e);
+            if (!Arrays.asList(args).contains("--rdf12")) logger.error(e.getMessage(), e);
             throw e;
         }
     }

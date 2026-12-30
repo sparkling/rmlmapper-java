@@ -18,6 +18,7 @@ and see [Usage](#cli) on how to use the commandline interface!
 - [Build](#build)
 - [Usage](#usage)
   - [CLI](#cli)
+  - [Native RDF 1.2](#native-rdf-12)
   - [Library](#library)
   - [Docker](#docker)
   - [Including functions](#including-functions)
@@ -165,6 +166,8 @@ options:
                                      containing all private security
                                      information such as usernames,
                                      passwords, certificates, etc.
+    --rdf12                          strict RDF 1.2 mapping with native
+                                     triple terms (nquads or experimental jsonld13)
  -s,--serialization <arg>            serialization format (nquads
                                      (default), turtle, trig, trix,
                                      jsonld, hdt, jelly)
@@ -190,6 +193,90 @@ which contain the necessary credentials to access the Web API.
 
 An example can be found in the test cases
 [src/test/resources/web-of-things](src/test/resources/web-of-things).
+
+### Native RDF 1.2
+
+Build with Java 21 and `mvn -Pno-buildnumber -DskipTests package`. Run from the directory containing your data.
+Use one local Turtle mapping and a local CSV, JSONPath (with iterator) or experimental dataset source.
+JSONPath requires one complete UTF-8 JSON document with unique object keys. Start iterators at `$`.
+The structural subset supports child and descendant segments, member names, indexes, slices, wildcards and
+selector lists. Examples include `$.items[*]`, `values[0]`, `$..label` and `$['unit price']`. Filters and
+functions are unsupported. References and template variables select strings, booleans or numbers.
+Select array members with `[*]`. Selecting an object or array as a value fails.
+A bare field name requires a member with that exact name. Use a path such as `$.sensor` for
+optional members. Nulls and empty path selections, including out-of-range indexes, supply no values and
+never join. All selectors are checked even for empty sources. Each join field supplies at most one scalar.
+Required fields and all join components are checked on every selected row, including rows with no match.
+Numbers compare by exact decimal value, separately from booleans and text. Rendering preserves the
+source spelling, so `1.00` and `1e0` match as numeric keys and produce different literal strings.
+The switch selects strict in-memory execution. Unsupported mapping properties and output formats fail before writing.
+Without `--rdf12`, native star maps, assertion controls, direction and the experimental source formulation are rejected.
+Ordinary `jsonld` keeps its existing behaviour. The experimental JSON-LD 1.3 profile makes no standards conformance claim.
+
+Save this mapping as `copy.ttl`. It reads one record per distinct quad, including list cells, and preserves graph names.
+Use `graph` in the graph map to retain both default and named graphs. Direct references preserve native term types.
+
+```turtle
+@prefix rml: <http://w3id.org/rml/> .
+<urn:example:copy> rml:logicalSource [ rml:source "source.json";
+    rml:referenceFormulation <urn:example:jena:jsonld13:v1> ];
+  rml:subjectMap [ rml:reference "subject"; rml:graphMap [rml:reference "graph"] ];
+  rml:predicateObjectMap [ rml:predicateMap [rml:reference "predicate"]; rml:objectMap [rml:reference "object"] ].
+```
+
+```sh
+echo '{"profile":"urn:example:jena:jsonld13:v1","graphs":[{"@graph":[{"@id":"urn:ex:a","urn:ex:p":[{"triple":["urn:ex:s","urn:ex:q",{"@value":"hello","@language":"en","@direction":"ltr"}]}]}]}]}' > source.json
+java -jar target/*-all.jar --rdf12 -m copy.ttl -o result.nq
+java -jar target/*-all.jar --rdf12 -m copy.ttl -s jsonld13 -o result.json
+```
+
+The first Java command writes RDF 1.2 N-Quads. The second writes expanded UTF-8 with one node per quad.
+Each profile document and its expansion must fit 1 MiB, 128 graphs including default, 4,096 rows before deduplication,
+8 nested triple terms, 64 JSON containers in depth, 65,536 JSON events and 8,192 UTF-8 bytes per string.
+Use UTF-8 without a BOM. Empty named graphs fail. Use `-b` for an HTTP(S) base.
+Remote contexts require caller-supplied bytes and SHA-256 pins in Java.
+
+For CSV, use UTF-8 and a header with unique, nonempty column names. References, template variables and both sides
+of joins match headers exactly, including case. Quote fields containing commas, quotes or line breaks and double
+embedded quotes. Each row must have the same field count as the header. IRI templates use
+[R2RML §7.3](https://www.w3.org/TR/r2rml/#from-template) escaping only on substituted values.
+For example, `key~9/a` becomes `key~9%2Fa`.
+
+This mapping profile follows [RDF 1.2 Concepts](https://www.w3.org/TR/rdf12-concepts/) for triple terms
+and reification. It borrows [RML-STAR](https://github.com/kg-construct/rml-star) vocabulary without claiming
+RML-STAR conformance. The examples use `@prefix rml: <http://w3id.org/rml/> .`
+
+- In an object map, `rml:starMap [rml:quotedTriplesMap ex:fact]` builds a triple term. The referenced
+  map must describe one subject, predicate and object expression. Triple terms can nest only in object position.
+- In a subject map, the same expression names a reifier and emits its `rdf:reifies` link.
+  By default the reifier IRI is derived from the declaring map IRI and the rendered triple.
+  To keep independent reports about one triple separate, give each report a stable ID and add
+  `rml:reifierMap [rml:template "https://example.org/report/{id}"]` inside the star map.
+  Reuse the same report IRI to link one report to several triple terms. Each link is preserved.
+  Use explicit reifiers for identity across blank-node relabelling.
+- A quoted map emits no underlying fact unless explicitly asserted. Type the target `rml:AssertedTriplesMap`
+  or add `rml:assertedTriplesMap ex:fact` inside a star map that quotes it. This emits the target's rows
+  in its own graph destinations, independently of the referring map's joins or graphs.
+  A map that is never quoted emits normally unless suppressed.
+- Suppress a map with type `rml:NonAssertedTriplesMap` or marker `rml:nonAssertedTriplesMap ex:fact`.
+  Only `rdf:type` (Turtle `a`) declares a type. Markers must name the quoted target.
+  Conflicting declarations anywhere in the mapping fail before output is written.
+
+Different sources require `rml:joinCondition [rml:child "key"; rml:parent "id"]` inside the star map.
+All join keys must match on one parent row. Strings compare as `xsd:string` and native terms retain their kind
+and literal fields. Use `rml:language "ar"; rml:direction "rtl"` for a directional literal. BCP 47 language tags
+in mappings compare without regard to ASCII case. IRIs, lexical forms and base direction remain distinct.
+The experimental dataset format requires its canonical tag spelling.
+
+See [mapping examples](src/test/java/be/ugent/rml/rdf12/Rdf12ExecutorTest.java) and
+[separate reports on one triple](src/test/java/be/ugent/rml/rdf12/Rdf12EvidenceTest.java).
+The legacy RML namespace with R2RML term maps also works.
+
+Java callers can use `Executor.executeRdf12` for a set of Apache Jena quads or `Rdf12Executor.execute` for offline contexts
+and caller-provided `rr:tableName` records. Direct references to Jena nodes preserve their RDF terms. The term must
+match any declared term type, datatype, language and direction. IRIs must be absolute, including inside triple terms.
+The native CLI excludes JDBC, remote sources, functions, logical targets and metadata.
+Run `mvn -Pno-buildnumber -Dtest=JsonLd13Test,ProfileBoundsTest,Rdf12ExecutorTest,NativeInputTest,StrictJsonPathTest,Rdf12EvidenceTest test` for local examples and refusal cases.
 
 ### Library
 
@@ -338,6 +425,7 @@ The tests will fail otherwise, as Testcontainers can't spin up the container.
 |               Dependency               | License                                                            |
 |:--------------------------------------:|--------------------------------------------------------------------|
 |     ch.qos.logback logback-classic     | Eclipse Public License 1.0 & GNU Lesser General Public License 2.1 |
+|   com.fasterxml.jackson.core jackson-core | Apache License 2.0                                             |
 |  com.github.fnoio function-agent-java  | MIT                                                                |
 |  com.github.fnoio grel-functions-java  | MIT                                                                |
 | com.github.fnoio idlab-functions-java  | MIT                                                                |
@@ -350,6 +438,8 @@ The tests will fail otherwise, as Testcontainers can't spin up the container.
 |     eu.neverblink.jelly jelly-core     | Apache License 2.0                                                 |
 |    eu.neverblink.jelly jelly-rdf4j     | Apache License 2.0                                                 |
 |         net.minidev json-smart         | Apache License 2.0                                                 |
+|     org.apache.commons commons-csv      | Apache License 2.0                                                 |
+|         org.apache.jena jena-arq         | Apache License 2.0                                             |
 |      org.apache.jena fuseki-main       | Apache License 2.0                                                 |
 |     org.eclipse.rdf4j rdf4j-client     | Eclipse Distribution License v1.0                                  |
 |  org.junit.jupiter junit-jupiter-api   | Eclipse Public License v2.0                                        |

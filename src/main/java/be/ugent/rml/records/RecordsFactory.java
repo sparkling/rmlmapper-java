@@ -29,6 +29,12 @@ public class RecordsFactory {
     private static final Logger logger = LoggerFactory.getLogger(RecordsFactory.class);
 
     public RecordsFactory(String basePath, String mappingPath) {
+        this(basePath, mappingPath, Map.of());
+    }
+
+    /** Per-execution extensions. Existing reference formulations keep their original bindings. */
+    public RecordsFactory(String basePath, String mappingPath,
+                          Map<String, ReferenceFormulationRecordFactory> additionalFormulations) {
         accessFactory = new AccessFactory(basePath, mappingPath);
         recordsCache = new HashMap<>();
 
@@ -42,6 +48,11 @@ public class RecordsFactory {
         referenceFormulationRecordFactoryMap.put(ReferenceFormulation.RDBQuery, new TabularSourceFactory());
         referenceFormulationRecordFactoryMap.put(ReferenceFormulation.SPARQLResultsCSV, new TabularSourceFactory());
         referenceFormulationRecordFactoryMap.put(ReferenceFormulation.CSS3, new HTMLRecordFactory());
+        Map.copyOf(additionalFormulations).forEach((name, factory) -> {
+            if (referenceFormulationRecordFactoryMap.putIfAbsent(name, factory) != null) {
+                throw new IllegalArgumentException("Reference formulation already registered: " + name);
+            }
+        });
     }
 
     /**

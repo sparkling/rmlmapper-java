@@ -9,6 +9,8 @@ import be.ugent.rml.conformer.MappingConformer;
 import be.ugent.rml.functions.MultipleRecordsFunctionExecutor;
 import be.ugent.rml.metadata.Metadata;
 import be.ugent.rml.metadata.MetadataGenerator;
+import be.ugent.rml.rdf12.JsonLd13;
+import be.ugent.rml.rdf12.Rdf12Executor;
 import be.ugent.rml.records.MarkerRecord;
 import be.ugent.rml.records.RecordsFactory;
 import be.ugent.rml.store.Quad;
@@ -24,6 +26,12 @@ import java.nio.file.NoSuchFileException;
 import java.util.*;
 
 public class Executor {
+
+    /** Execute the strict RDF 1.2 mapping subset, preserving native RDF terms across the whole dataset. */
+    public static Set<org.apache.jena.sparql.core.Quad> executeRdf12(RDF4JStore mapping, String basePath,
+                                                                      String mappingPath, String baseIRI) throws Exception {
+        return Rdf12Executor.execute(mapping, basePath, mappingPath, baseIRI, Map.of(), Map.of(), Map.of());
+    }
 
     private static final Logger logger = LoggerFactory.getLogger(Executor.class);
 
@@ -75,7 +83,29 @@ public class Executor {
         this(rmlStore, recordsFactory, resultingQuads, baseIRI, strictMode, functionAgent, null);
     }
 
+    private static void checkLegacyMapping(QuadStore store) {
+        // Check before conformance or optimisation, while the original vocabulary is still present.
+        var namespaces = Set.of(NAMESPACES.RML, NAMESPACES.RML2, NAMESPACES.RR);
+        var properties = Set.of("starMap", "quotedTriplesMap", "reifierMap", "direction",
+                "assertedTriplesMap", "nonAssertedTriplesMap");
+        var types = Set.of("AssertedTriplesMap", "NonAssertedTriplesMap", "StarMap", "ReifierMap");
+        for (Quad quad : store.getQuads(null, null, null)) {
+            if (!(quad.getPredicate() instanceof NamedNode property)) continue;
+            boolean mappingProperty = namespaces.contains(property.getNamespace());
+            boolean type = property.getValue().equals(NAMESPACES.RDF + "type")
+                    || mappingProperty && property.getLocalName().equals("type");
+            if (mappingProperty && properties.contains(property.getLocalName())
+                    || mappingProperty && property.getLocalName().equals("referenceFormulation")
+                        && JsonLd13.PROFILE.equals(quad.getObject().getValue())
+                    || type && quad.getObject() instanceof NamedNode name
+                        && namespaces.contains(name.getNamespace()) && types.contains(name.getLocalName())) {
+                throw new IllegalArgumentException("Use --rdf12 or Executor.executeRdf12 for native RDF 1.2 mappings");
+            }
+        }
+    }
+
     public Executor(QuadStore rmlStore, RecordsFactory recordsFactory, QuadStore resultingQuads, String baseIRI, StrictMode strictMode, final Agent functionAgent, Map<String, String> mappingOptions) throws Exception {
+        checkLegacyMapping(rmlStore);
         // Convert mapping file to RML if needed.
         MappingConformer conformer = new MappingConformer(rmlStore, mappingOptions);
 
